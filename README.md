@@ -1,20 +1,25 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+AEGIS System:-
 
-# Run and deploy your AI Studio app
+Overview 
 
-This contains everything you need to run your app locally.
+AEGIS System (Advanced Forensic Intelligence Node) is a full-stack, browser-based OSINT
+(Open-Source Intelligence) platform that aggregates Al-powered digital investigation capabilities into a single, cyber-aesthetic interface. Built using React , TypeScript, and Vite, with an Express.js backend, the application enables users to run multi-modal intelligence scans against public targets - persons, domains, emails, phone numbers, and usernames - and visualise the resulting data as an interactive force-directed graph.
 
-View your app in AI Studio: https://ai.studio/apps/66d8dc4d-0b04-466a-9574-25d0edc29675
+The platform integrates four distinct investigation modes inspired by established real-world
+OSINT tools: Maltego (relationship mapping), Epieos (email and phone intelligence), Maigret
+(social profile discovery), and Google Dorking (document and deep-web enumeration). All Al
+inference is delegated to Google Gemini with GoogleSearch grounding, while social-media
+probing is handled directly by the backend server, which pings 65+ platforms to verify username existence in real time.
 
-## Run Locally
+Results are visualised in a neon-themed, force-directed graph with colour-coded node types,
+and can be exported as Markdown or PDF intelligence reports. 
 
-**Prerequisites:**  Node.js
+Goal
 
+AEGIS System aims to make professional-grade OSINT accessible through a single, visually
+compelling web interface. Key goals include:
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+. Automate multi-source intelligence gathering with minimal user input
+. Surface publicly available data in a structured, traversable graph format
+. Support investigation pivoting - clicking a node reveals its metadata and external links
+. Produce exportable, professional intelligence reports (Markdown and PDF)
