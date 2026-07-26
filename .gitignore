@@ -1,8 +1,43 @@
+# Dependencies and generated output
 node_modules/
-build/
 dist/
+build/
 coverage/
-.DS_Store
-*.log
-.env*
+*.tsbuildinfo
+
+# Environment and credentials
+.env
+.env.*
 !.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Logs, caches, and temporary data
+*.log
+logs/
+tmp/
+temp/
+cache/
+.cache/
+.vite/
+.eslintcache
+.npm/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+
+# Local databases, backups, and archives
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

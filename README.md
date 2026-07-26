@@ -1,25 +1,172 @@
-AEGIS System:-
+# AEGIS System
 
-Overview 
+AEGIS System is a browser-based OSINT workspace that turns public-source investigation results into an interactive relationship graph. It combines a React/Vite interface, an Express API, direct public-profile checks, and server-side Google Gemini analysis.
 
-AEGIS System (Advanced Forensic Intelligence Node) is a full-stack, browser-based OSINT
-(Open-Source Intelligence) platform that aggregates Al-powered digital investigation capabilities into a single, cyber-aesthetic interface. Built using React , TypeScript, and Vite, with an Express.js backend, the application enables users to run multi-modal intelligence scans against public targets - persons, domains, emails, phone numbers, and usernames - and visualise the resulting data as an interactive force-directed graph.
+> Use AEGIS only for lawful, authorized research. Results can be incomplete or incorrect and must be independently verified.
 
-The platform integrates four distinct investigation modes inspired by established real-world
-OSINT tools: Maltego (relationship mapping), Epieos (email and phone intelligence), Maigret
-(social profile discovery), and Google Dorking (document and deep-web enumeration). All Al
-inference is delegated to Google Gemini with GoogleSearch grounding, while social-media
-probing is handled directly by the backend server, which pings 65+ platforms to verify username existence in real time.
+## Features
 
-Results are visualised in a neon-themed, force-directed graph with colour-coded node types,
-and can be exported as Markdown or PDF intelligence reports. 
+- Four investigation views: relationship mapping, email/phone intelligence, username discovery, and search-query research
+- Interactive force-directed graph with entity details and source links
+- Markdown and PDF report export
+- Server-side Gemini integration with Google Search grounding
+- Request validation, rate limiting, security headers, and configurable cross-origin access
+- Responsive cyber-themed interface
 
-Goal
+## Architecture
 
-AEGIS System aims to make professional-grade OSINT accessible through a single, visually
-compelling web interface. Key goals include:
+```text
+Browser (React + Vite)
+        |
+        | HTTPS /api
+        v
+Express API
+  |-- input validation and rate limits
+  |-- public profile probes
+  `-- Gemini API (server-only key)
+        |
+        v
+Normalized OSINT graph -> browser visualization/export
+```
 
-. Automate multi-source intelligence gathering with minimal user input
-. Surface publicly available data in a structured, traversable graph format
-. Support investigation pivoting - clicking a node reveals its metadata and external links
-. Produce exportable, professional intelligence reports (Markdown and PDF)
+The Gemini key is never compiled into the frontend. The browser sends investigation requests to `POST /api/investigate`, and only the server communicates with Google.
+
+## Tech stack
+
+- React 19, TypeScript, Vite, Tailwind CSS
+- Express 4 and Node.js 20+
+- Google Gen AI SDK
+- react-force-graph-2d and jsPDF
+
+## Quick start
+
+Prerequisites: Node.js 20+ and a Gemini API key.
+
+```bash
+git clone https://github.com/avratageri-art/AEGIS-SYSTEM.git
+cd AEGIS-SYSTEM
+npm ci
+cp .env.example .env
+```
+
+Set `GEMINI_API_KEY` in `.env`, then run:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000`. The Express development server mounts Vite middleware, so a separate frontend process is unnecessary.
+
+## Configuration
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Yes | Server-only Google Gemini credential |
+| `NODE_ENV` | No | `development` or `production` |
+| `PORT` | No | Express port; defaults to `3000` |
+| `TRUST_PROXY` | No | Set `true` behind one trusted reverse proxy |
+| `ALLOWED_ORIGINS` | For split hosting | Comma-separated browser origins allowed by CORS |
+| `INTERNAL_API_URL` | No | Internal API URL; defaults to loopback and `PORT` |
+| `VITE_API_BASE_URL` | For split hosting | Public API origin used by the browser |
+| `VITE_BASE_PATH` | No | Frontend asset base path |
+| `DISABLE_HMR` | No | Development-only Vite HMR switch |
+
+Never use a `VITE_` prefix for secrets: Vite variables are public browser configuration.
+
+## Commands
+
+```bash
+npm run dev       # development server
+npm run lint      # TypeScript validation
+npm test          # security regression tests
+npm run build     # production frontend bundle
+npm run check     # lint, test, and build
+npm start         # production Express server
+```
+
+## Production deployment
+
+Build the frontend and start the API:
+
+```bash
+npm ci
+npm run check
+NODE_ENV=production npm start
+```
+
+Deploy behind HTTPS, store `GEMINI_API_KEY` in the platform secret manager, and set `TRUST_PROXY=true` only when the application is behind exactly one trusted proxy.
+
+For split hosting (for example, GitHub Pages plus a hosted API), set:
+
+- `VITE_API_BASE_URL` during the frontend build
+- `ALLOWED_ORIGINS` on the API to the exact frontend origin
+- `GEMINI_API_KEY` only on the API host
+
+The included Pages workflow builds the static frontend without a Gemini secret. A separately deployed API is still required.
+
+## API
+
+### `GET /api/health`
+
+Returns `{ "status": "ok" }`.
+
+### `POST /api/investigate`
+
+```json
+{
+  "target": "example.com",
+  "mode": "maltego",
+  "details": {
+    "name": "Optional name",
+    "email": "optional@example.com",
+    "phone": "+10000000000"
+  }
+}
+```
+
+Valid modes are `maltego`, `epieos`, `maigret`, and `googledorking`.
+
+### `GET /api/maigret/:username`
+
+Checks the supported public profile URLs for a validated username.
+
+### `GET /api/epieos?email=&phone=&name=`
+
+Returns input-derived email, phone, or identity nodes. It does not claim that an account, carrier, or location is verified without a configured data provider.
+
+All API routes are rate-limited. Errors return a safe `{ "error": "..." }` response.
+
+## Repository structure
+
+```text
+.github/           GitHub Actions and community templates
+server/            Server-only Gemini integration
+src/               React application
+src/components/    Feature and UI components
+src/services/      Browser API client
+tests/             Security regression tests
+server.ts          Express entry point
+```
+
+## Security and privacy
+
+Do not submit targets you are not authorized to investigate. Search terms and target identifiers are sent to configured third-party services. Do not use this project to make high-impact decisions about people. Report vulnerabilities according to [SECURITY.md](SECURITY.md).
+
+## Screenshots
+
+Add reviewed screenshots to `docs/images/` before the first tagged release. Avoid screenshots containing personal data, live targets, or credentials.
+
+## Roadmap
+
+- Add documented email/phone intelligence providers
+- Add authentication and persistent, auditable investigation records for multi-user deployments
+- Add provider-level timeouts, concurrency limits, and structured telemetry
+- Expand automated API and accessibility tests
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE). This permissive license supports reuse and contribution while retaining the copyright and warranty disclaimer.

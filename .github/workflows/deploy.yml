@@ -28,7 +28,10 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Verify
+        run: npm run check
 
       - name: Build
         env:
@@ -36,8 +39,6 @@ jobs:
           VITE_BASE_PATH: /AEGIS-SYSTEM/
           # Points API calls to the live Render backend
           VITE_API_BASE_URL: https://aegis-system-myvo.onrender.com
-          # Gemini API key from GitHub repo secrets
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: npm run build
 
       - name: Upload artifact

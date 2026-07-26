@@ -2,9 +2,45 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
+import "dotenv/config";
+import { gatherIntelligence } from "./server/geminiService.js";
+import type { OSINTMode } from "./src/types.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const parsedPort = Number.parseInt(process.env.PORT || "3000", 10);
+const PORT = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 3000;
+const ALLOWED_MODES = new Set<OSINTMode>(["maltego", "epieos", "maigret", "googledorking"]);
+const requestBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function cleanText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > maxLength || /[\u0000-\u001f\u007f]/.test(cleaned)) {
+    return undefined;
+  }
+  return cleaned;
+}
+
+function rateLimit(namespace: string, limit: number, windowMs: number): express.RequestHandler {
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = `${namespace}:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    const bucket = requestBuckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      requestBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (bucket.count >= limit) {
+      res.setHeader("Retry-After", Math.ceil((bucket.resetAt - now) / 1000));
+      res.status(429).json({ error: "Too many requests. Please try again later." });
+      return;
+    }
+    bucket.count += 1;
+    next();
+  };
+}
 
 const MAIGRET_SITES = [
   { name: 'Instagram', url: 'https://www.instagram.com/{}', errorMsg: 'Page Not Found' },
@@ -74,14 +110,82 @@ const MAIGRET_SITES = [
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  app.disable("x-powered-by");
+  if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 
-  app.use(express.json());
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+    if (process.env.NODE_ENV === "production") {
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'",
+      );
+      if (req.secure) {
+        res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+      }
+    }
+
+    const configuredOrigins = (process.env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    const origin = req.headers.origin;
+    if (origin && configuredOrigins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    }
+    if (req.method === "OPTIONS") {
+      res.sendStatus(origin && configuredOrigins.includes(origin) ? 204 : 403);
+      return;
+    }
+    next();
+  });
+  app.use(express.json({ limit: "32kb", strict: true }));
+  app.use("/api", rateLimit("api", 60, 60_000));
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  app.post("/api/investigate", rateLimit("investigate", 8, 60_000), async (req, res, next) => {
+    try {
+      const target = cleanText(req.body?.target, 320);
+      const mode = req.body?.mode as OSINTMode;
+      if (!target || !ALLOWED_MODES.has(mode)) {
+        res.status(400).json({ error: "A valid target and investigation mode are required." });
+        return;
+      }
+
+      const rawDetails = req.body?.details as Record<string, unknown> | undefined;
+      const details =
+        rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails)
+          ? Object.fromEntries(
+              ["email", "phone", "name"]
+                .map((key) => [key, cleanText(rawDetails[key], 320)] as const)
+                .filter((entry): entry is [string, string] => Boolean(entry[1])),
+            )
+          : undefined;
+
+      const result = await gatherIntelligence(target, mode, details);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   // Maigret API Endpoint
   app.get("/api/maigret/:username", async (req, res) => {
-    const { username } = req.params;
-    console.log(`[Maigret Engine] Scanning for: ${username}`);
+    const username = cleanText(req.params.username, 64);
+    if (!username || !/^[a-zA-Z0-9._-]+$/.test(username)) {
+      res.status(400).json({ error: "Invalid username." });
+      return;
+    }
 
     const resolvedResults = [];
     const batchSize = 12; // Increased batch size
@@ -145,33 +249,31 @@ async function startServer() {
 
   // Epieos API Endpoint (Email & Phone Intelligence)
   app.get("/api/epieos", async (req, res) => {
-    const { email, phone, name } = req.query;
-    console.log(`[Epieos Engine] Scanning for: ${email || phone || name}`);
+    const email = cleanText(req.query.email, 320);
+    const phone = cleanText(req.query.phone, 32);
+    const name = cleanText(req.query.name, 160);
+    if (!email && !phone && !name) {
+      res.status(400).json({ error: "Provide an email, phone number, or name." });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Invalid email address." });
+      return;
+    }
+    if (phone && !/^\+?[0-9 ()-]{5,32}$/.test(phone)) {
+      res.status(400).json({ error: "Invalid phone number." });
+      return;
+    }
 
     const found = [];
     
     if (email) {
-      // Simulate email intelligence
-      const domain = (email as string).split('@')[1];
+      const domain = email.split('@')[1];
       found.push({ type: 'email_provider', value: domain, platform: 'MX Record' });
-      
-      // Check common platforms (Simulated)
-      const platforms = ['LinkedIn', 'Facebook', 'Twitter', 'GitHub', 'Gravatar'];
-      platforms.forEach(p => {
-        if (Math.random() > 0.5) {
-          found.push({ type: 'social', platform: p, status: 'linked', value: email });
-        }
-      });
     }
 
     if (phone) {
-      // Simulate phone intelligence
-      found.push({ type: 'phone_carrier', value: 'Simulated Carrier', platform: 'HLR Lookup' });
-      found.push({ type: 'location', value: 'United States', platform: 'Geographic' });
-      
-      if (Math.random() > 0.3) {
-        found.push({ type: 'social', platform: 'WhatsApp', status: 'active', value: phone });
-      }
+      found.push({ type: 'phone', value: phone, platform: 'User supplied' });
     }
 
     if (name) {
@@ -189,16 +291,28 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    const distPath = path.join(__dirname, "dist");
+    app.use(express.static(distPath, { dotfiles: "deny", index: false }));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const invalidJson = error instanceof SyntaxError;
+    const category = invalidJson ? "Invalid JSON" : "Upstream request failure";
+    console.error(`[server] ${category}`);
+    res
+      .status(invalidJson ? 400 : 500)
+      .json({ error: invalidJson ? "Request body must be valid JSON." : "The request could not be completed." });
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((error: unknown) => {
+  console.error("[server] Startup failed");
+  process.exitCode = 1;
+});

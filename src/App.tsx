@@ -284,7 +284,6 @@ export default function App() {
             await new Promise(resolve => setTimeout(resolve, 3000));
           }
         } catch (engineError: any) {
-          console.error(`Engine ${m} failed:`, engineError);
           addLog(`[${m.toUpperCase()}] Engine failed: ${engineError.message || 'Unknown error'}`);
           
           // Fallback node for failed engine
@@ -300,8 +299,6 @@ export default function App() {
 
     } catch (error: any) {
       addLog(`CRITICAL ERROR: Intelligence gathering failed.`);
-      console.error("Investigation failed", error);
-      
       const errorMsg = error?.message || "";
       if (errorMsg.includes("RESOURCE_EXHAUSTED") || errorMsg.includes("429")) {
         toast.error("API Quota exceeded. Please wait a minute before trying again.");
